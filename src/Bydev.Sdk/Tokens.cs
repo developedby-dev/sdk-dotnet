@@ -43,7 +43,7 @@ internal sealed class TokenManager
     public async Task AdoptAsync(TokenSet set)
     {
         SetAccess(null);
-        var record = new CredentialRecord(1, set.RefreshToken, set.Scope, Time.Iso(Ports.Clock.NowMs()));
+        var record = new CredentialRecord(Rules.StorageRecordVersion, set.RefreshToken, set.Scope, Time.Iso(Ports.Clock.NowMs()));
         try
         {
             await Ports.Store.SaveAsync(record).ConfigureAwait(false);
@@ -137,7 +137,17 @@ internal sealed class TokenManager
     /// <summary>7절 — 폐기 요청은 한 번, 결과와 상관없이 지운다. 서버가 폐기했는지를 돌려준다.</summary>
     public async Task<bool> LogoutAsync()
     {
-        var record = await LoadAsync().ConfigureAwait(false);
+        // 읽기 실패로 멈추면 ClearAsync가 돌지 않아 이 기기에 로그인이 남는다 — 폐기할 토큰을 모를 뿐 지우기는 한다(7절, 1.2.2)
+        CredentialRecord? record;
+        try
+        {
+            record = await LoadAsync().ConfigureAwait(false);
+        }
+        catch (BydevException)
+        {
+            Ports.Logger.Warn("로그인 기록을 읽지 못해 서버 폐기 없이 이 기기의 기록을 지운다");
+            record = null;
+        }
         var revoked = false;
         if (record is not null)
         {

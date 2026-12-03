@@ -25,6 +25,88 @@ internal interface IOs
     string? RegistryMachineGuid();
 }
 
+/// <summary>
+/// 사용자만 읽고 쓰는 파일 (Unix 0600 · 새로 만드는 폴더 0700). 비밀(갱신 토큰)이 한순간도 다른 사용자가 읽을 수 있는 권한으로 디스크에 닿지 않게,
+/// 처음부터 좁은 권한으로 만든 임시 파일에 쓴 뒤 이름을 바꿔 한 번에 교체한다 — 교체 중에 꺼져도 앞 기록이나 새 기록 하나가 남는다.
+/// netstandard2.1(.NET 6 · 7 · Unity)도 같다: 빈 임시 파일의 권한을 먼저 좁히고(실행 런타임의 File.SetUnixFileMode, 없으면 chmod) 내용을 쓰며,
+/// 좁히지 못하면 쓰지 않고 실패한다. 전에는 netstandard2.1에서 기본 권한(보통 0644)으로 남았고 net8.0도 쓴 뒤에 좁혔다(2026-12-01 설계 점검).
+/// Windows는 파일 권한을 바꾸지 않는다(사용자 프로필 폴더의 상속 ACL).
+/// </summary>
+internal static class UserOnlyFile
+{
+    private const int UserReadWrite = 0x180; // 0600
+    private const int UserAll = 0x1C0; // 0700
+
+    private static bool Unix => !RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+
+    public static void Write(string path, string content)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var temp = Path.Combine(dir, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+#if NET8_0_OR_GREATER
+            if (!OperatingSystem.IsWindows() && !Directory.Exists(dir))
+                Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            else
+                Directory.CreateDirectory(dir);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var stream = new FileStream(temp, options))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+                writer.Write(content);
+            File.Move(temp, path, overwrite: true);
+#else
+            var created = !Directory.Exists(dir);
+            Directory.CreateDirectory(dir);
+            if (created && Unix) Restrict(dir, UserAll);
+            using (new FileStream(temp, FileMode.CreateNew, FileAccess.Write)) { }
+            if (Unix) Restrict(temp, UserReadWrite);
+            File.WriteAllText(temp, content);
+            if (File.Exists(path)) File.Replace(temp, path, null);
+            else File.Move(temp, path);
+#endif
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
+    /// <summary>
+    /// 권한을 바꾼다 (Unix, netstandard2.1 경로). 실행 런타임이 .NET 7 이상이면 File.SetUnixFileMode가 있다 — 참조 어셈블리에 없어 반사로 부른다.
+    /// 없으면(.NET 6 이하 · Unity Mono) chmod로.
+    /// </summary>
+    internal static void Restrict(string path, int mode)
+    {
+        var modeType = Type.GetType("System.IO.UnixFileMode");
+        var set = modeType is null ? null : typeof(File).GetMethod("SetUnixFileMode", new[] { typeof(string), modeType });
+        if (modeType is not null && set is not null)
+        {
+            set.Invoke(null, new[] { path, Enum.ToObject(modeType, mode) });
+            return;
+        }
+        RestrictWithChmod(path, mode);
+    }
+
+    /// <summary>chmod로 권한을 바꾼다 — 셸 없이 인자로 넘긴다. 실패하면 IOException.</summary>
+    internal static void RestrictWithChmod(string path, int mode)
+    {
+        var info = new ProcessStartInfo("chmod")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+        };
+        info.ArgumentList.Add(Convert.ToString(mode, 8));
+        info.ArgumentList.Add(path);
+        using var process = Process.Start(info) ?? throw new IOException("chmod를 띄우지 못했다");
+        var error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0) throw new IOException("사용자 전용 권한으로 바꾸지 못했다: " + error.Trim());
+    }
+}
+
 /// <summary>실행 중인 운영체제.</summary>
 internal sealed class RealOs : IOs
 {
@@ -62,26 +144,8 @@ internal sealed class RealOs : IOs
 
     public string? ReadFile(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
 
-    /// <summary>사용자만 읽는 권한(0600, Unix) · 임시 파일 뒤 이름 바꾸기(반쯤 쓴 파일이 남지 않게).</summary>
-    public void WriteFile(string path, string content)
-    {
-        var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        Directory.CreateDirectory(dir);
-        var temp = Path.Combine(dir, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
-        try
-        {
-            File.WriteAllText(temp, content);
-#if NET8_0_OR_GREATER
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-#endif
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(temp, path);
-        }
-        finally
-        {
-            if (File.Exists(temp)) File.Delete(temp);
-        }
-    }
+    /// <summary>사용자만 읽는 권한(0600, Unix) · 임시 파일 뒤 이름 바꾸기(반쯤 쓴 파일이 남지 않게) — <see cref="UserOnlyFile"/>.</summary>
+    public void WriteFile(string path, string content) => UserOnlyFile.Write(path, content);
 
     public void Remove(string path)
     {
@@ -220,7 +284,7 @@ public static class OsPorts
             || version != Rules.StorageRecordVersion)
             return null;
         var token = S("refreshToken");
-        return string.IsNullOrEmpty(token) ? null : new CredentialRecord(1, token!, S("scope") ?? "", S("savedAt") ?? "");
+        return string.IsNullOrEmpty(token) ? null : new CredentialRecord(Rules.StorageRecordVersion, token!, S("scope") ?? "", S("savedAt") ?? "");
     }
 
     internal static string WriteRecord(CredentialRecord r) => Json.Write(w =>

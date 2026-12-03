@@ -178,6 +178,16 @@ public class PlatformTests
             Assert.Null(await store.LoadAsync());
             await store.SaveAsync(Record);
             if (!OperatingSystem.IsWindows())
+            {
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+                // 저장소가 새로 만든 폴더는 사용자 전용이다(0700) — 파일 권한과 따로 한 겹 더
+                Assert.Equal(
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                    File.GetUnixFileMode(Path.Combine(dir, "sub")));
+            }
+            // 다시 저장하면 이름 바꾸기로 한 번에 교체한다 — 권한도 그대로다
+            await store.SaveAsync(Record);
+            if (!OperatingSystem.IsWindows())
                 Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
             Assert.Equal(Record, await store.LoadAsync());
             // 판이 다른 기록은 없는 것으로 읽는다
@@ -186,6 +196,35 @@ public class PlatformTests
             await store.ClearAsync();
             await store.ClearAsync(); // 없는 파일 지우기는 실패가 아니다
             Assert.Empty(Directory.GetFiles(Path.Combine(dir, "sub"))); // 임시 파일이 남지 않는다
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void UserOnlyFilePermissionPathsForNetstandard()
+    {
+        // netstandard2.1 자산(.NET 6 · 7 · Unity)이 쓰는 두 길 — 실행 런타임의 File.SetUnixFileMode(반사)와 chmod. 2026-12-01 설계 점검 전에는
+        // 이 자산에서 자격증명 파일이 기본 권한(보통 0644)으로 남았다
+        if (OperatingSystem.IsWindows()) return;
+        var dir = Path.Combine(Path.GetTempPath(), "bydev-dotnet-mode-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var viaRuntime = Path.Combine(dir, "a");
+            var viaChmod = Path.Combine(dir, "b");
+            File.WriteAllText(viaRuntime, "x");
+            File.WriteAllText(viaChmod, "x");
+            File.SetUnixFileMode(viaRuntime, (UnixFileMode)0x1A4); // 0644
+            File.SetUnixFileMode(viaChmod, (UnixFileMode)0x1A4);
+            UserOnlyFile.Restrict(viaRuntime, 0x180);
+            UserOnlyFile.RestrictWithChmod(viaChmod, 0x180);
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(viaRuntime));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(viaChmod));
+            // 좁히지 못하면 IOException — 비밀을 넓은 권한으로 쓰지 않는다
+            Assert.Throws<IOException>(() => UserOnlyFile.RestrictWithChmod(Path.Combine(dir, "없음"), 0x180));
         }
         finally
         {

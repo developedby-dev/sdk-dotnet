@@ -14,7 +14,7 @@ public abstract record Model
     internal abstract void WriteTo(Utf8JsonWriter w);
 }
 
-/// <summary>기간이다. <see cref="Type"/>을 먼저 분기한다 — 영구(PERPETUAL)는 잔여 필드가 null이다.</summary>
+/// <summary>기간이다. <see cref="Type"/>을 먼저 분기한다 — 1회 구매(PERPETUAL)는 잔여 필드가 null이다.</summary>
 public sealed record EntitlementTerm(string Type, string? ExpiresAt, long? RemainingDays, long? RemainingSeconds) : Model
 {
     internal override void WriteTo(Utf8JsonWriter w)

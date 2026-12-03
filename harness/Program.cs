@@ -25,6 +25,7 @@ sealed class Harness
     private CredentialRecord? _record;
     private bool _failLoad, _failSave, _failClear;
     private bool _failFingerprint; // set fingerprint.fail — 지문 출처를 읽지 못한다(하네스 규약 2절)
+    private bool _failListener; // set listener.fail — 먼저 단 구독자가 알림마다 던진다(명세 8.8)
     private string? _fingerprint;
     private LicenseClient? _client;
     private LoginAttempt? _login;
@@ -81,6 +82,7 @@ sealed class Harness
                         case "storage.failSave": _failSave = value; break;
                         case "storage.failClear": _failClear = value; break;
                         case "fingerprint.fail": _failFingerprint = value; break;
+                        case "listener.fail": _failListener = value; break;
                     }
                     Settle();
                     break;
@@ -265,6 +267,11 @@ sealed class Harness
             Device = new DeviceInfo((string)device["name"]!, (string)device["platform"]!),
             App = app,
             Ports = new Bydev.Ports { Transport = ports, Store = ports, Clock = ports, Scheduler = ports, Random = ports, Fingerprint = ports, Logger = ports },
+        });
+        // 기록하는 구독자보다 먼저 단다 — 이 구독자가 던져도 상태 기계와 뒤의 구독자는 그대로여야 한다 (명세 8.8)
+        _client.Session.Subscribe(_ =>
+        {
+            if (_failListener) throw new InvalidOperationException("구독자 실패(시험)");
         });
         _client.Session.Subscribe(state => Emit(new JsonObject
         {

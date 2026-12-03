@@ -152,7 +152,7 @@ public sealed record DeviceInfo(string Name, string Platform);
 
 /// <summary>
 /// 실행 중인 앱이다(명세 1절 · ADR-0049) — 배포 대상(업데이트 확인의 target과 같은 값, <see cref="DistributionTarget"/>)과 콘솔에 업로드한 버전 문자열.
-/// 세션 획득에 싣는다. 업데이트 제공 기한이 있는 영구 이용권은 이 값이 없으면 획득이 ENTITLEMENT_VERSION_NOT_COVERED로 거절된다.
+/// 세션 획득에 싣는다. 업데이트 제공 기한이 있는 1회 구매 이용권은 이 값이 없으면 획득이 ENTITLEMENT_VERSION_NOT_COVERED로 거절된다.
 /// </summary>
 public sealed record AppInfo(string Target, string Version);
 
@@ -211,11 +211,19 @@ public sealed class LicenseSession
     /// <summary>Stopped에서만 의미가 있다(8.2절).</summary>
     public void Start()
     {
+        int run;
         lock (_gate)
         {
             if (_current is not SessionState.Stopped) return;
+            run = _run;
+        }
+        // 난수 포트는 잠금 밖에서 부른다(명세 2절) — 포트가 다른 스레드에서 State를 기다려도 멈추지 않게
+        var instanceId = Ports.Random.NewUuid();
+        lock (_gate)
+        {
+            if (_current is not SessionState.Stopped || _run != run) return; // 그 사이 다른 Start가 먼저 시작했다
             _run++;
-            _instanceId = Ports.Random.NewUuid();
+            _instanceId = instanceId;
         }
         BeginAcquire(false, null);
     }
@@ -355,7 +363,8 @@ public sealed class LicenseSession
         Arm(TimeSpan.Zero, () => AcquireAsync(run, force, key, 0));
     }
 
-    private async Task<string> FingerprintHashAsync()
+    /// <summary>한 실행 동안 하나인 지문 해시(명세 10절). 시험이 동시 호출을 확인하려고 부른다.</summary>
+    internal async Task<string> FingerprintHashAsync()
     {
         lock (_gate)
         {
@@ -379,15 +388,18 @@ public sealed class LicenseSession
         var value = source?.Trim() ?? "";
         if (value.Length == 0)
         {
+            // 난수 · 로거 포트는 잠금 밖에서 부른다(명세 2절) — 로거가 다른 스레드에서 State를 기다려도 멈추지 않게. 물러날 ID는 미리 구하고 잠금 안에서는
+            // 채택만 한다
+            string? adopted;
+            lock (_gate) adopted = _fallback;
+            var candidate = adopted ?? Ports.Random.NewUuid();
+            bool first;
             lock (_gate)
             {
-                if (_fallback is null)
-                {
-                    _fallback = Ports.Random.NewUuid();
-                    Ports.Logger.Warn("기기 지문 출처를 읽지 못해 이번 실행 동안만 쓰는 ID를 쓴다 — 출처 포트를 준다(명세 10절)");
-                }
-                value = _fallback;
+                first = _fallback is null;
+                value = _fallback ??= candidate; // 동시에 물러났으면 먼저 채택한 ID 하나만 쓴다
             }
+            if (first) Ports.Logger.Warn("기기 지문 출처를 읽지 못해 이번 실행 동안만 쓰는 ID를 쓴다 — 출처 포트를 준다(명세 10절)");
         }
         return Encoding64.Sha256Hex(value + Rules.FingerprintSalt);
     }

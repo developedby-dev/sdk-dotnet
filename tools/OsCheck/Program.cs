@@ -33,7 +33,7 @@ else Console.WriteLine($"✓ 지문 출처 — 운영체제 값(길이 {first.Le
 
 var logger = new Warnings();
 var store = OsPorts.DefaultCredentialStore(App, Account, logger);
-var record = new CredentialRecord(1, "rt_node_test_00000000001", "entitlement.read", "2026-10-06T13:00:00Z");
+var record = new CredentialRecord(Rules.StorageRecordVersion, "rt_node_test_00000000001", "entitlement.read", "2026-10-06T13:00:00Z");
 var rotated = record with { RefreshToken = "rt_keychain_rotated_000001" };
 try
 {

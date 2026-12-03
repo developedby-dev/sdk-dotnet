@@ -9,7 +9,7 @@ namespace Bydev;
 /// <summary>이 SDK가 따르는 동작 명세 판.</summary>
 public static class Spec
 {
-    public const string Version = "1.2.0";
+    public const string Version = "1.2.2";
     public const string DeviceCodeGrantType = "urn:ietf:params:oauth:grant-type:device_code";
 }
 
@@ -42,6 +42,7 @@ public static class Codes
     public const string TestModeOnly = "TEST_MODE_ONLY";
     public const string InternalError = "INTERNAL_ERROR";
     public const string EntitlementVersionNotCovered = "ENTITLEMENT_VERSION_NOT_COVERED";
+    public const string AppVersionBlocked = "APP_VERSION_BLOCKED";
     public const string NetworkError = "NETWORK_ERROR";
     public const string ProtocolError = "PROTOCOL_ERROR";
     public const string StorageFailed = "STORAGE_FAILED";
@@ -83,6 +84,7 @@ public static class Codes
         ["TEST_MODE_ONLY"] = 403,
         ["INTERNAL_ERROR"] = 500,
         ["ENTITLEMENT_VERSION_NOT_COVERED"] = 403,
+        ["APP_VERSION_BLOCKED"] = 403,
     };
 
     /// <summary>SDK가 만드는 에러 코드.</summary>
@@ -239,7 +241,7 @@ public static class Routes
 /// <summary>규칙 (sdks/spec/rules.json).</summary>
 public static class Rules
 {
-    public const string SpecVersion = "1.2.0";
+    public const string SpecVersion = "1.2.2";
     public const string Api = "v1";
     public static readonly IReadOnlyList<string> UserAgentLanguages = new[] { "typescript", "dotnet", "swift", "kotlin", "python", "go", "rust", "c" };
     public const string UserAgentPattern = "^bydev-(typescript|dotnet|swift|kotlin|python|go|rust|c)/[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?( .+)?$";
