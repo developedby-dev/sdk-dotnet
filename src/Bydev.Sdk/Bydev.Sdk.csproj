@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Bydev</RootNamespace>
     <PackageId>Bydev.Sdk</PackageId>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Description>데브 라이선스 API 공식 .NET SDK — 디바이스 로그인 · 토큰 회전 · 세션 리스 · licenseToken 검증 · 업데이트 확인</Description>
     <PackageLicenseExpression>MIT OR Apache-2.0</PackageLicenseExpression>
     <Authors>한비트 주식회사</Authors>
@@ -45,11 +45,11 @@
     <!-- Ed25519 — .NET 10까지 기본 라이브러리에 없다(ADR-0040 ⚠). 순수 관리 코드(네이티브 의존 없음) -->
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <!-- Windows DPAPI 저장소(DpapiCredentialStore) -->
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.13" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
-    <PackageReference Include="System.Text.Json" Version="10.0.13" />
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 
 </Project>
